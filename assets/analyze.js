@@ -578,7 +578,7 @@ async function sheetAt(ts){
   return await new Promise(r=>cv.toBlob(r,"image/jpeg",0.72));
 }
 async function askValorant(blob){
-  const r=await SAMPLE.json("These are 16 numbered frames taken at different times from ONE stream recording. Streamers often show the lobby for a long time, or switch to other screens (desktop, Discord, a 'be right back' screen, another app) for a while. Question: does ANY of the 16 frames show VALORANT (the Riot Games tactical shooter)? Count all of these as VALORANT: in-match gameplay (score and round timer at top center, minimap at top left), the VALORANT lobby/main menu, agent select, loading screen, the scoreboard or end-of-match screen. If even one frame is VALORANT, or you are not sure, answer true. Answer false only if you are confident that none of the frames is VALORANT. Reply only JSON: {\"valorant\":true,\"frames\":[numbers of VALORANT frames]} or {\"valorant\":false,\"what\":\"what the video shows, short, in Japanese\"}",{images:[blob],signal:ctl.signal,modelTier:"default",task:"check"});
+  const r=await SAMPLE.json("These are 16 numbered frames taken at different times from ONE stream recording. Streamers often show the lobby for a long time, or switch to other screens (desktop, Discord, a 'be right back' screen, another app) for a while. Question: does ANY of the 16 frames show VALORANT (the Riot Games tactical shooter)? Count all of these as VALORANT: in-match gameplay (score and round timer at top center, minimap at top left), the VALORANT lobby/main menu, agent select, loading screen, the scoreboard or end-of-match screen. If even one frame is VALORANT, or you are not sure, answer true. Answer false only if you are confident that none of the frames is VALORANT. Reply only JSON: {\"valorant\":true,\"frames\":[numbers of VALORANT frames]} or {\"valorant\":false,\"what\":\"what the video shows, short, in Japanese\"}",{images:[blob],signal:ctl.signal,task:"check",modelTier:"fast"});
   return r&&r.valorant===false?{ok:false,what:String(r.what||"").slice(0,40)}:{ok:true};
 }
 async function isValorant(){
@@ -978,14 +978,23 @@ async function readKit(segs,me,maps,known,comps){
   const W=video.videoWidth,H=video.videoHeight;
   // 1) location names of the reference moments (cheap text reading), per map
   const refBy={};
-  jobs.forEach(j=>(j.mm||[]).forEach(m=>{if(m.loc)refs.push({si:j.si,t:m.t,loc:m.loc,m})}));
+  // the same location name looks the same on screen: read each different-looking one once (the bright text pixels compared),
+  // and give the others the name read for their look-alike (fewer, cheaper AI reads)
+  const all=[];jobs.forEach(j=>(j.mm||[]).forEach(m=>{if(m.loc)all.push({si:j.si,t:m.t,loc:m.loc,m})}));
+  const sigOf=cv=>{const w=148,h=24,x=cv.getContext("2d",{willReadFrequently:true});const c=document.createElement("canvas");c.width=w;c.height=h;const cx=c.getContext("2d",{willReadFrequently:true});cx.drawImage(cv,0,0,w,h);
+    const d=cx.getImageData(0,0,w,h).data,b=new Uint8Array(w*h);let n=0;for(let i=0;i<w*h;i++){const v=Math.min(d[i*4],d[i*4+1],d[i*4+2]);b[i]=v>190?1:0;n+=b[i]}return{b,n}};
+  const uniq=[];
+  for(const c of all){const g=sigOf(c.loc);c.sig=g;
+    const twin=uniq.find(u=>{if(u.si!==c.si||Math.abs(u.sig.n-g.n)>g.n*0.08+6)return false;let dif=0;for(let i=0;i<g.b.length;i++)dif+=g.b[i]!==u.sig.b[i];return dif<=Math.max(8,0.12*(g.n+u.sig.n)/2)});
+    if(twin)(twin.twins=twin.twins||[]).push(c);else uniq.push(c)}
+  refs.push(...uniq);
   for(let i=0;i<refs.length;i+=30){
     const part=refs.slice(i,i+30);prog(0.993,"マップの場所の名前を読み取っています…");
     const blob=await gridOf(part,330,52,3,(x,ox,oy,c)=>x.drawImage(c.loc,ox+34,oy+2,296,48));
     try{
       const r=await SAMPLE.json("Each numbered cell is the top-left corner of a VALORANT screen, where the game shows the name of the player's current location (e.g. 'A Main', 'Mid Courtyard', 'Defender Side Spawn'). Ignore any 'Client FPS' text. Copy the location name exactly as written for each cell (English or Japanese as shown), or \"-\" if there is none. Reply only JSON: {\"p\":[\"A Main\",\"-\"]}",{images:[blob],signal:ctl.signal,modelTier:"fast",task:"places"});
       const arr=Array.isArray(r.p)?r.p:[];
-      part.forEach((c,k)=>{const v=String(arr[k]||"").trim().slice(0,40);if(!v||v==="-")return;c.m.name=v;const L=(refBy[c.si]=refBy[c.si]||new Map());const key=v.toLowerCase().replace(/\s+/g,"");if(!L.has(key))L.set(key,{t:c.t,name:v})});
+      part.forEach((c,k)=>{const v=String(arr[k]||"").trim().slice(0,40);if(!v||v==="-")return;c.m.name=v;(c.twins||[]).forEach(o=>{o.m.name=v});const L=(refBy[c.si]=refBy[c.si]||new Map());const key=v.toLowerCase().replace(/\s+/g,"");if(!L.has(key))L.set(key,{t:c.t,name:v})});
     }catch(e){if(e&&e.code==="cancelled")throw e}
   }
   // the location names the game showed also tell which map it is (more reliable than the minimap shape, e.g. with a rotating minimap)
