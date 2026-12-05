@@ -1094,14 +1094,15 @@ async function trainingZip(){
   return z.generateAsync({type:"blob",compression:"STORE"});
 }
 // the operator's own teams: the teaching material goes to the operator automatically (no export, no attaching)
-let KZ_SENT=null;
-async function kyozaiAuto(){try{
-  if(!TRAIN||!TRAIN.items.length||!window.APP||!APP.team)return;KZ_SENT=null;
-  const c=await TL.api("/api/kyozai",{teamId:APP.team.id,check:true});if(!c||!c.on)return;
+let KZ_SENT=null,KZ_ON=null;
+async function kyozaiCheck(){if(KZ_ON)return KZ_ON;try{if(!window.APP||!APP.team)return{on:false};KZ_ON=await TL.api("/api/kyozai",{teamId:APP.team.id,check:true})}catch(e){KZ_ON={on:false,why:"check: "+e.message}}return KZ_ON}
+async function kyozaiSend(blob,name){
   KZ_SENT="sending";KZ.redraw&&KZ.redraw();
-  const blob=await trainingZip(),b64=await new Promise((ok,ng)=>{const r=new FileReader();r.onload=()=>ok(String(r.result).split(",")[1]);r.onerror=ng;r.readAsDataURL(blob)});
-  const r=await TL.api("/api/kyozai",{teamId:APP.team.id,name:kyozaiName(),b64});KZ_SENT=r&&r.ok?"sent":"failed";
-}catch(e){KZ_SENT="failed";console.warn("kyozai",e)}KZ.redraw&&KZ.redraw()}
+  try{const b64=await new Promise((ok,ng)=>{const r=new FileReader();r.onload=()=>ok(String(r.result).split(",")[1]);r.onerror=ng;r.readAsDataURL(blob)});
+    const r=await TL.api("/api/kyozai",{teamId:APP.team.id,name,b64});KZ_SENT=r&&r.ok?"sent":"failed"}catch(e){KZ_SENT="failed:"+e.message;console.warn("kyozai",e)}
+  KZ.redraw&&KZ.redraw()}
+async function kyozaiAuto(){try{if(!TRAIN||!TRAIN.items.length)return;KZ_SENT=null;const c=await kyozaiCheck();if(!c||!c.on){KZ.redraw&&KZ.redraw();return}
+  await kyozaiSend(await trainingZip(),kyozaiName())}catch(e){KZ_SENT="failed:"+e.message;KZ.redraw&&KZ.redraw()}}
 const kyozaiName=()=>"taclog-kyozai-"+String(fileName||"rec").replace(/\.[^.]+$/,"").replace(/[^\w\-]+/g,"_")+".zip";
 function downloadBlob(blob,name){const a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download=name;document.body.append(a);a.click();a.remove()}
 async function exportTraining(btn){
@@ -1120,10 +1121,16 @@ const KZ={async dir(){const r=await navigator.storage.getDirectory();return r.ge
 async function kyozaiPanel(){
   const host=$("file")&&$("file").closest("div");if(!host||document.getElementById("kzPanel"))return;
   const box=h("div",{id:"kzPanel",class:"small muted",style:"margin-top:6px"});host.after(box);
-  const draw=async()=>{const all=await KZ.list();box.replaceChildren();if(KZ_SENT)box.append(h("div",{style:"margin-bottom:4px;color:var(--fg,inherit)"},{sending:"教材を運営に自動で送っています…",sent:"✓ 教材は運営に自動で送りました(書き出しは不要です)。",failed:"教材の自動送信に失敗しました。下のボタンで書き出して送ってください。"}[KZ_SENT]));if(!all.length)return;
+  const draw=async()=>{const all=await KZ.list(),c=await kyozaiCheck();box.replaceChildren();
+    // status of the automatic sending (only the operator's own teams see anything)
+    if(c&&c.why!=="not_owner_team"){const msg=c.on?(KZ_SENT==="sending"?"教材を運営に送っています…":KZ_SENT==="sent"?"✓ 教材は運営に自動で送りました(書き出しは不要です)。":KZ_SENT&&KZ_SENT.startsWith("failed")?"✗ 教材の送信に失敗しました: "+KZ_SENT.slice(7):"教材の自動送信: ON(分析が終わると自動で送ります)")
+        :c.why==="no_token"?"✗ 教材の自動送信: OFF(Cloudflare に KYOZAI_GITHUB_TOKEN が入っていません)":"✗ 教材の自動送信: OFF("+(c.why||"不明")+")";
+      box.append(h("div",{style:"margin-bottom:4px"},msg))}
+    if(!all.length)return;
     box.append("保存してある教材(直近"+all.length+"回分): ");
     all.forEach(x=>{const b=h("button",{class:"btn small",type:"button",style:"margin:2px 4px"},new Date(x.at).toLocaleString("ja-JP",{month:"numeric",day:"numeric",hour:"2-digit",minute:"2-digit"})+" の分");
-      b.onclick=async()=>{try{downloadBlob(await x.hd.getFile(),x.name)}catch(e){alert("書き出せませんでした")}};box.append(b)})};
+      b.onclick=async()=>{try{downloadBlob(await x.hd.getFile(),x.name)}catch(e){alert("書き出せませんでした")}};box.append(b);
+      if(c&&c.on){const s=h("button",{class:"btn small",type:"button",style:"margin:2px 4px 2px 0"},"運営に送る");s.onclick=async()=>{try{await kyozaiSend(await x.hd.getFile(),x.name)}catch(e){}};box.append(s)}})};
   KZ.redraw=draw;draw();
 }
 setTimeout(()=>kyozaiPanel().catch(()=>{}),1500);

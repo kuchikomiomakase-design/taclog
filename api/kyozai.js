@@ -24,8 +24,12 @@ module.exports = async (req, res) => {
     const body = req.method === "POST" ? await readBody(req) : {};
     const teamId = body.teamId || url.searchParams.get("teamId");
     const m = await membership(teamId, auth); if (!m) return fail(res, 403, "このチームのメンバーではありません。");
-    const on = !!env("KYOZAI_GITHUB_TOKEN") && (await noLimit(teamId));
-    if (req.method !== "POST" || body.check) return send(res, 200, { on });
+    // whether it works, and if not why (shown only to the operator's own teams)
+    let on = false, why = "";
+    if (!(await noLimit(teamId))) why = "not_owner_team";
+    else if (!env("KYOZAI_GITHUB_TOKEN")) why = "no_token";
+    else { try { await gh(""); on = true; } catch (e) { why = "github: " + e.message; } }
+    if (req.method !== "POST" || body.check) return send(res, 200, { on, why });
     if (!on) return send(res, 200, { ok: false, skipped: true });
     const b64 = String(body.b64 || "");
     if (!b64 || b64.length > 60_000_000) return fail(res, 400, "教材が大きすぎます。");
