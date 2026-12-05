@@ -794,7 +794,7 @@ async function mmRotSetup(times){
 const PN=64,PC=128;
 const plCv=document.createElement("canvas");plCv.width=plCv.height=PC;const plX=plCv.getContext("2d",{willReadFrequently:true});
 const pmCv=document.createElement("canvas"),pmX=pmCv.getContext("2d",{willReadFrequently:true});
-let PLACEMAPS={};
+let PLACEMAPS={};const FWHY=new WeakMap();   // why a fight's place stayed "?" (teaching material only, never saved)
 // connected spots of pixels passing test(i) in an s x h picture -> [{n,x,y,w,h}] (x,y = centre)
 function spots(d,s,h,test){
   const seen=new Uint8Array(s*h),out=[],st=[];
@@ -809,7 +809,7 @@ function mmMoment(t,withLoc){
   const W=video.videoWidth,H=video.videoHeight,r=mmRatio();
   const cv=document.createElement("canvas");cv.width=128;cv.height=Math.round(128*r);cv.getContext("2d").drawImage(video,W*MM.x,H*MM.y,W*MM.w,H*MM.h,0,0,cv.width,cv.height);
   const s=256,h=Math.round(s*r);pmCv.width=s;pmCv.height=h;pmX.drawImage(video,W*MM.x,H*MM.y,W*MM.w,H*MM.h,0,0,s,h);const d=pmX.getImageData(0,0,s,h).data;
-  const blue=i=>{const R=d[i],B=d[i+2];return B>170&&R<80&&B-R>110},red=i=>{const R=d[i],G=d[i+1],B=d[i+2];return R>165&&R-G>60&&R-B>60};
+  const blue=i=>{const R=d[i],G=d[i+1],B=d[i+2];return B>140&&B-R>80&&B-G>40},red=i=>{const R=d[i],G=d[i+1],B=d[i+2];return R>95&&R-G>60&&R-B>55&&G<85};
   const xs=[];[["b",blue],["r",red]].forEach(([c,f])=>spots(d,s,h,f).forEach(o=>{if(o.n>=5&&o.w>=4&&o.h>=4&&o.w<=16&&o.h<=16)xs.push({c,u:o.x/s,v:o.y/h})}));
   let own=null;
   if(withLoc){const yl=i=>{const R=d[i],G=d[i+1],B=d[i+2];return R>215&&G>195&&R-B>45&&Math.abs(R-G)<35};
@@ -859,28 +859,31 @@ async function plBuild(ms,fixed){
 }
 // name of a map-picture point from the labelled spots around it
 function plName(pts,p){
-  if(!p||!pts.length)return null;const near=pts.map(q=>({q,d:Math.hypot(q.x-p.x,q.y-p.y)})).sort((a,b)=>a.d-b.d).slice(0,6).filter(o=>o.d<=6);
-  if(!near.length||near[0].d>4)return null;const w={};let tot=0;near.forEach(o=>{const v=1/(1+o.d);w[o.q.key]=(w[o.q.key]||0)+v;tot+=v});
+  if(!p||!pts.length)return null;const near=pts.map(q=>({q,d:Math.hypot(q.x-p.x,q.y-p.y)})).sort((a,b)=>a.d-b.d).slice(0,7).filter(o=>o.d<=9);
+  if(!near.length||near[0].d>6)return null;const w={};let tot=0;near.forEach(o=>{const v=1/(1+o.d);w[o.q.key]=(w[o.q.key]||0)+v;tot+=v});
   const top=Object.entries(w).sort((a,b)=>b[1]-a[1])[0];if(top[1]/tot<0.6)return null;return pts.find(q=>q.key===top[0]).name;
 }
-// the deaths of one map: every kill feed kill gets the place of its new X (blue X = our player died, red X = an enemy)
+// the deaths of one map: every kill feed kill gets the place of its new X (blue X = our player died, red X = an enemy).
+// A kill left "?" keeps the reason in k._why (kept in the teaching material, to see what to fix next).
 function plKills(jobsOfMap,pts){
-  for(const j of jobsOfMap){const F=j.r._feed,ms=j.mm||[];if(!F||!ms.length)continue;
+  const D=(a,b)=>Math.hypot(a.p.x-b.p.x,a.p.y-b.p.y),P=(m,c)=>m.xs.filter(x=>x.c===c).map(x=>({p:plTo(m,x.u,x.v)})).filter(x=>x.p);
+  for(const j of jobsOfMap){const F=j.r._feed,ms=j.mm||[];if(!F)continue;
     const groups={};F.kills.forEach(k=>{(groups[k.at]=groups[k.at]||[]).push(k)});
-    for(const at of Object.keys(groups).map(Number).sort((a,b)=>a-b)){
-      const before=ms.filter(m=>m.t<=at-1&&m.t>=at-4&&m.fit).pop(),after=ms.find(m=>m.t>=at+0.5&&m.t<=at+3&&m.fit);if(!before||!after)continue;
-      const later=ms.find(m=>m.t>=after.t+1&&m.t<=at+6&&m.fit);
-      const P=(m)=>m.xs.map(x=>({c:x.c,p:plTo(m,x.u,x.v)})).filter(x=>x.p);
-      const B=P(before),L=later?P(later):null,near=(arr,x,r)=>arr.some(y=>y.c===x.c&&Math.hypot(y.p.x-x.p.x,y.p.y-x.p.y)<=r);
-      const fresh=P(after).filter(x=>!near(B,x,2.5)&&(!L||near(L,x,2.5)));
-      // every kill between the two moments counts: two quick kills give two new markers
-      const inWin=F.kills.filter(k=>k.at>before.t&&k.at<=after.t);
-      for(const c of ["r","b"]){const ks=groups[at].filter(k=>(k.team==="us")===(c==="r"));if(!ks.length)continue;
-        const xs=fresh.filter(x=>x.c===c),need=inWin.filter(k=>(k.team==="us")===(c==="r")).length;
-        if(!xs.length||xs.length!==need)continue;
-        const names=xs.map(x=>plName(pts,x.p));if(names.some(n=>!n))continue;
-        if(xs.length===1){ks.forEach(k=>{k._p=names[0];k._xy=xs[0].p})}
-        else if(names.every(n=>n===names[0]))ks.forEach(k=>{k._p=names[0]})}
+    for(const at of Object.keys(groups).map(Number).sort((a,b)=>a-b)){const g=groups[at];
+      const before=ms.filter(m=>m.t<=at-1&&m.t>=at-4&&m.fit).pop(),afters=ms.filter(m=>m.t>=at+0.5&&m.t<=at+3.5&&m.fit);
+      if(!before||!afters.length){g.forEach(k=>{k._why=!ms.length?"no_frames":!before?"no_before":"no_after"});continue}
+      for(const c of ["r","b"]){const ks=g.filter(k=>(k.team==="us")===(c==="r"));if(!ks.length)continue;
+        let done=false,why="no_x";const B=P(before,c);
+        for(const af of afters){
+          // every kill of this colour between the two moments counts: two quick kills give two new markers
+          const need=F.kills.filter(k=>k.at>before.t&&k.at<=af.t&&(k.team==="us")===(c==="r")).length;
+          const fr=P(af,c).filter(x=>B.every(y=>D(x,y)>3.5));
+          if(!fr.length){why="no_x";continue}if(fr.length!==need){why=fr.length<need?"fewer_x":"more_x";continue}
+          const names=fr.map(x=>plName(pts,x.p));if(names.some(n=>!n)){why="no_name";continue}
+          if(fr.length===1){ks.forEach(k=>{k._p=names[0];k._xy=fr[0].p})}
+          else if(names.every(n=>n===names[0]))ks.forEach(k=>{k._p=names[0]});else{why="mixed";continue}
+          done=true;break}
+        if(!done)ks.forEach(k=>{k._why=why})}
     }
   }
 }
@@ -936,7 +939,7 @@ async function readKit(segs,me,maps,known,comps){
     const snap=snapStart(),kAt=j.r._feed?j.r._feed.kills.map(k=>k.at):[],fresh=!(known&&known[j.si]);j.mm=[];
     for(let t=j.a;t<=j.end;t+=KSTEP){if(ctl.signal.aborted)throw{code:"cancelled"};await seek(t);let al=aliveNow();if(al[0]===0&&al[1]===0){const pv=S[S.length-1];al=pv?[pv.us,pv.en]:[5,5]}S.push({t,us:al[0],en:al[1],...(hud&&j.b!=null&&t<=j.b?kitNow(KIT_KX):{ok:false,bars:[],held:null})});snapAdd(snap,j.r.n,t-j.base);
       // minimap moments for the places: every 8 s (the location name + the yellow icon, both of the player being shown, alive or spectated) and around each kill
-      const ownT=fresh&&Math.round((t-j.a)/KSTEP)%4===1,nearK=fresh&&kAt.some(a=>t>=a-4&&t<=a+5.5);
+      const ownT=fresh&&Math.round((t-j.a)/KSTEP)%2===1,nearK=fresh&&kAt.some(a=>t>=a-4&&t<=a+5.5);
       if(ownT||nearK)j.mm.push(mmMoment(t,ownT))}
     try{const blobs=await snapEnd(snap);if(blobs.length)((SNAPS[j.si]=SNAPS[j.si]||{})[j.r.n]=blobs)}catch(e){}
     // An attack win without a plant needs kills: if nobody died in the window, the start was probably wrong - look wider (earlier)
@@ -1001,7 +1004,7 @@ async function readKit(segs,me,maps,known,comps){
   // who killed whom: straight from the kill feed reading (player names voted across the whole map, colours read from the pixels),
   // one fight per kill feed line, never more (the old AI fight reader added the same death twice with different places)
   for(const j of jobs){const F=j.r._feed;if(!F||!F.kills.length)continue;if(known&&known[j.si]&&(j.r.fights||[]).length)continue;
-    j.r.fights=F.kills.filter(k=>k.by||k.vic).map(k=>{const f={t:Math.max(0,Math.round(k.at-j.base)),k:k.by||"?",v:k.vic||"?",g:k.team==="us",p:k._p||"?"};f._t=k.at;return f}).sort((x,y)=>x.t-y.t)}
+    j.r.fights=F.kills.filter(k=>k.by||k.vic).map(k=>{const f={t:Math.max(0,Math.round(k.at-j.base)),k:k.by||"?",v:k.vic||"?",g:k.team==="us",p:k._p||"?"};f._t=k.at;if(k._why)FWHY.set(f,k._why);return f}).sort((x,y)=>x.t-y.t)}
   // the recording player's own fights: the place is the location name the game shows for them (exact, even with a rotating minimap)
   const own=[];
   for(const j of jobs){if(!j.me||j.b==null)continue;const mine=agentKey(j.me);(j.r.fights||[]).forEach(f=>{if(f._t==null)return;
@@ -1091,7 +1094,9 @@ async function collectTraining(segs,maps,comps,me){
     // kill feed (+ minimap) at each fight read from the kill feed
     for(const f of (r.fights||[])){const t=r._st+f.t+0.5;if(t>=duration-0.3)continue;await seek(t);
       TRAIN.items.push({kind:"killfeed",t:Math.round(t*10)/10,map:si,round:r.n,label:{k:f.k,v:f.v,g:f.g},blob:await cropBlob(0.68,0.035,0.32,0.22)});
-      TRAIN.items.push({kind:"minimap",t:Math.round(t*10)/10,map:si,round:r.n,label:{place:f.p,map:maps&&maps[si]||null},blob:await cropBlob(MM.x,MM.y,MM.w,MM.h)})}
+      TRAIN.items.push({kind:"minimap",t:Math.round(t*10)/10,map:si,round:r.n,label:{place:f.p,why:FWHY.get(f)||null,map:maps&&maps[si]||null},blob:await cropBlob(MM.x,MM.y,MM.w,MM.h)});
+      // the moment before, for a place left "?" (to see whether the new X was there to find)
+      if(f.p==="?"&&t-2>0){await seek(t-2);TRAIN.items.push({kind:"minimap_before",t:Math.round((t-2)*10)/10,map:si,round:r.n,label:{why:FWHY.get(f)||null},blob:await cropBlob(MM.x,MM.y,MM.w,MM.h)})}}
   }
 }
 async function trainingZip(){
