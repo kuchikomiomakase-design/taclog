@@ -15,8 +15,9 @@ import addteam from "../../api/addteam.js";
 import delteam from "../../api/delteam.js";
 import billing from "../../api/billing.js";
 import fixlog from "../../api/fixlog.js";
+import kyozai from "../../api/kyozai.js";
 
-const ROUTES = { ask, vision, checkout, portal, webhook, games, contact, "cron-monthly": cronMonthly, backup, diag, redeem, addteam, delteam, billing, fixlog };
+const ROUTES = { ask, vision, checkout, portal, webhook, games, contact, "cron-monthly": cronMonthly, backup, diag, redeem, addteam, delteam, billing, fixlog, kyozai };
 
 export async function onRequest(context) {
   const { request, env, params } = context;

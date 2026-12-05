@@ -1093,6 +1093,15 @@ async function trainingZip(){
   z.file("labels.jsonl",lines.join("\n"));z.file("meta.json",JSON.stringify(TRAIN.meta,null,1));
   return z.generateAsync({type:"blob",compression:"STORE"});
 }
+// the operator's own teams: the teaching material goes to the operator automatically (no export, no attaching)
+let KZ_SENT=null;
+async function kyozaiAuto(){try{
+  if(!TRAIN||!TRAIN.items.length||!window.APP||!APP.team)return;KZ_SENT=null;
+  const c=await TL.api("/api/kyozai",{teamId:APP.team.id,check:true});if(!c||!c.on)return;
+  KZ_SENT="sending";KZ.redraw&&KZ.redraw();
+  const blob=await trainingZip(),b64=await new Promise((ok,ng)=>{const r=new FileReader();r.onload=()=>ok(String(r.result).split(",")[1]);r.onerror=ng;r.readAsDataURL(blob)});
+  const r=await TL.api("/api/kyozai",{teamId:APP.team.id,name:kyozaiName(),b64});KZ_SENT=r&&r.ok?"sent":"failed";
+}catch(e){KZ_SENT="failed";console.warn("kyozai",e)}KZ.redraw&&KZ.redraw()}
 const kyozaiName=()=>"taclog-kyozai-"+String(fileName||"rec").replace(/\.[^.]+$/,"").replace(/[^\w\-]+/g,"_")+".zip";
 function downloadBlob(blob,name){const a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download=name;document.body.append(a);a.click();a.remove()}
 async function exportTraining(btn){
@@ -1111,7 +1120,7 @@ const KZ={async dir(){const r=await navigator.storage.getDirectory();return r.ge
 async function kyozaiPanel(){
   const host=$("file")&&$("file").closest("div");if(!host||document.getElementById("kzPanel"))return;
   const box=h("div",{id:"kzPanel",class:"small muted",style:"margin-top:6px"});host.after(box);
-  const draw=async()=>{const all=await KZ.list();box.replaceChildren();if(!all.length)return;
+  const draw=async()=>{const all=await KZ.list();box.replaceChildren();if(KZ_SENT)box.append(h("div",{style:"margin-bottom:4px;color:var(--fg,inherit)"},{sending:"教材を運営に自動で送っています…",sent:"✓ 教材は運営に自動で送りました(書き出しは不要です)。",failed:"教材の自動送信に失敗しました。下のボタンで書き出して送ってください。"}[KZ_SENT]));if(!all.length)return;
     box.append("保存してある教材(直近"+all.length+"回分): ");
     all.forEach(x=>{const b=h("button",{class:"btn small",type:"button",style:"margin:2px 4px"},new Date(x.at).toLocaleString("ja-JP",{month:"numeric",day:"numeric",hour:"2-digit",minute:"2-digit"})+" の分");
       b.onclick=async()=>{try{downloadBlob(await x.hd.getFile(),x.name)}catch(e){alert("書き出せませんでした")}};box.append(b)})};
@@ -1343,7 +1352,7 @@ async function runAnalysis(){
     await readKit(segs,me,maps,known,comps);
     reconcileComps(segs,compsBy);fillFirstKills(segs);markMine(segs,me);markVoid(segs);
     TRAIN=null;try{await collectTraining(segs,maps,comps,me)}catch(e){if(e&&e.code==="cancelled")throw e}
-    KZ.save().then(()=>KZ.redraw&&KZ.redraw()).catch(()=>{});
+    KZ.save().then(()=>KZ.redraw&&KZ.redraw()).catch(()=>{});kyozaiAuto();
     segs.forEach(rs=>rs.forEach(r=>{if(r._st!=null)r.st=Math.round(r._st);delete r._st;delete r._next;delete r._feed;delete r._fkRow;delete r._noStart;delete r._stHow}));
     prog(1,"完了しました");
     lastResult={compsBy,coach:COACH,snaps:SNAPS,segs,comps,starts,maps,me,samples:samples.length,read:samples.filter(s=>s.L!=null).length};
