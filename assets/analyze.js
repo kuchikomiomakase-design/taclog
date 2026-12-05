@@ -9,13 +9,14 @@ const sideJa=s=>s==="attack"?"アタック":s==="defense"?"ディフェンス":"
 const LIM={images:{maxCount:6}};
 const toB64=b=>new Promise((res,rej)=>{const r=new FileReader();r.onload=()=>res(String(r.result).split(",")[1]);r.onerror=rej;r.readAsDataURL(b)});
 function parseJSON(t){t=String(t||"").trim();try{return JSON.parse(t)}catch(e){}const f=t.match(/```(?:json)?\s*([\s\S]*?)```/);if(f){try{return JSON.parse(f[1])}catch(e){}}const i=Math.min(...["{","["].map(c=>{const k=t.indexOf(c);return k<0?1e9:k})),j=Math.max(t.lastIndexOf("}"),t.lastIndexOf("]"));if(i<j){try{return JSON.parse(t.slice(i,j+1))}catch(e){}}throw{code:"invalid_json"}}
+let AI_ERR=null;   // the last failed AI read (shown when nothing could be read)
 const SAMPLE={json:async(prompt,o)=>{if(o.signal&&o.signal.aborted)throw{code:"cancelled"};const images=await Promise.all((o.images||[]).map(toB64));
   // a busy / failed AI call is tried again (3 s, 10 s, 25 s): one failed call used to leave the map, the player or kill names unknown
   let last=null;
   for(const wait of [0,3000,10000,25000]){
     if(wait){if(o.signal&&o.signal.aborted)throw{code:"cancelled"};await new Promise(r=>setTimeout(r,wait))}
     try{const r=await TL.api("/api/vision",{prompt,images,teamId:APP.team.id,task:(POVMODE?"pov":"")+(o.task||""),fast:o.modelTier==="fast"});return parseJSON(r.text)}
-    catch(e){if(o.signal&&o.signal.aborted)throw{code:"cancelled"};last={code:e.code||"upstream_error",message:e.message};
+    catch(e){if(o.signal&&o.signal.aborted)throw{code:"cancelled"};last={code:e.code||"upstream_error",message:e.message};AI_ERR={status:e.status,message:e.message,at:Date.now()};
       if(e.code==="monthly_map_limit"||e.status===401||e.status===403||e.status===400)break}}
   throw last}};
 /* ---------- video + crop ---------- */
@@ -1318,7 +1319,7 @@ async function runAnalysis(){
   if(!duration)return false;
   ctl=new AbortController();$("go").disabled=true;$("stop").hidden=false;$("result").hidden=true;
   const p=plan(),times=[];for(let i=0;i<p.n;i++)times.push(3+i*p.iv);
-  const samples=[];lastErr=null;SNAPS={};COACH={};POVMODE=false;lastCompsBy=null;TRAIN_NAMES=[];let limitHit=null;
+  const samples=[];lastErr=null;AI_ERR=null;SNAPS={};COACH={};POVMODE=false;lastCompsBy=null;TRAIN_NAMES=[];let limitHit=null;
   try{
     // monthly map limit (Japan time) + bought extra maps. Check before spending anything.
     const LIMIT_MSG=l=>"今月の分析は上限("+l+"マップ分)に達しました。設定画面の「追加マップ」(10マップ500円)を買うと続けて分析できます。来月の1日になると、また分析できます。";
@@ -1339,7 +1340,7 @@ async function runAnalysis(){
     if(limitHit!=null){lastErr={code:"monthly_map_limit",message:LIMIT_MSG(limitHit)};prog(0,lastErr.message);return false}
     const sp=await sparseScores(loc,readTimes,(m)=>prog(0.8,m));sp.samples.forEach(x=>samples.push(x));
     lastReads=sp.reads;
-    if(!buildRounds(samples,"attack").some(rs=>rs.length)){lastErr={code:"no_rounds",message:"ラウンドを見つけられませんでした(試合の画面が映っていない録画かもしれません)。"};prog(0,lastErr.message);return false}
+    if(!buildRounds(samples,"attack").some(rs=>rs.length)){lastErr={code:"no_rounds",message:AI_ERR?"AIの読み取りに失敗したため、ラウンドを見つけられませんでした(エラー: "+(AI_ERR.status||"")+" "+String(AI_ERR.message||"").slice(0,160)+")。":"ラウンドを見つけられませんでした(試合の画面が映っていない録画かもしれません)。"};prog(0,lastErr.message);return false}
     prog(0.93,"エージェント構成を読み取っています…");
     const compsBy=await readCompsFor(buildRounds(samples,"attack"));lastCompsBy=compsBy;const comps=compsBy[0]||{left:[],right:[]};
     let segs=buildRounds(samples,"attack");
