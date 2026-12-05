@@ -10,7 +10,14 @@ const LIM={images:{maxCount:6}};
 const toB64=b=>new Promise((res,rej)=>{const r=new FileReader();r.onload=()=>res(String(r.result).split(",")[1]);r.onerror=rej;r.readAsDataURL(b)});
 function parseJSON(t){t=String(t||"").trim();try{return JSON.parse(t)}catch(e){}const f=t.match(/```(?:json)?\s*([\s\S]*?)```/);if(f){try{return JSON.parse(f[1])}catch(e){}}const i=Math.min(...["{","["].map(c=>{const k=t.indexOf(c);return k<0?1e9:k})),j=Math.max(t.lastIndexOf("}"),t.lastIndexOf("]"));if(i<j){try{return JSON.parse(t.slice(i,j+1))}catch(e){}}throw{code:"invalid_json"}}
 const SAMPLE={json:async(prompt,o)=>{if(o.signal&&o.signal.aborted)throw{code:"cancelled"};const images=await Promise.all((o.images||[]).map(toB64));
-  try{const r=await TL.api("/api/vision",{prompt,images,teamId:APP.team.id,task:(POVMODE?"pov":"")+(o.task||""),fast:o.modelTier==="fast"});return parseJSON(r.text)}catch(e){if(o.signal&&o.signal.aborted)throw{code:"cancelled"};throw{code:e.code||"upstream_error",message:e.message}}}};
+  // a busy / failed AI call is tried again (3 s, 10 s, 25 s): one failed call used to leave the map, the player or kill names unknown
+  let last=null;
+  for(const wait of [0,3000,10000,25000]){
+    if(wait){if(o.signal&&o.signal.aborted)throw{code:"cancelled"};await new Promise(r=>setTimeout(r,wait))}
+    try{const r=await TL.api("/api/vision",{prompt,images,teamId:APP.team.id,task:(POVMODE?"pov":"")+(o.task||""),fast:o.modelTier==="fast"});return parseJSON(r.text)}
+    catch(e){if(o.signal&&o.signal.aborted)throw{code:"cancelled"};last={code:e.code||"upstream_error",message:e.message};
+      if(e.code==="monthly_map_limit"||e.status===401||e.status===403||e.status===400)break}}
+  throw last}};
 /* ---------- video + crop ---------- */
 const video=document.createElement("video");video.muted=true;video.playsInline=true;video.preload="auto";
 let duration=0,fileName="";
@@ -927,8 +934,8 @@ async function readKit(segs,me,maps,known,comps){
     const S=[];
     const snap=snapStart(),kAt=j.r._feed?j.r._feed.kills.map(k=>k.at):[],fresh=!(known&&known[j.si]);j.mm=[];
     for(let t=j.a;t<=j.end;t+=KSTEP){if(ctl.signal.aborted)throw{code:"cancelled"};await seek(t);let al=aliveNow();if(al[0]===0&&al[1]===0){const pv=S[S.length-1];al=pv?[pv.us,pv.en]:[5,5]}S.push({t,us:al[0],en:al[1],...(hud&&j.b!=null&&t<=j.b?kitNow(KIT_KX):{ok:false,bars:[],held:null})});snapAdd(snap,j.r.n,t-j.base);
-      // minimap moments for the places: the player alive (every 8 s, with the location name) and around each kill
-      const ownT=fresh&&j.b!=null&&t<=j.b&&Math.round((t-j.a)/KSTEP)%4===1,nearK=fresh&&kAt.some(a=>t>=a-4&&t<=a+5.5);
+      // minimap moments for the places: every 8 s (the location name + the yellow icon, both of the player being shown, alive or spectated) and around each kill
+      const ownT=fresh&&Math.round((t-j.a)/KSTEP)%4===1,nearK=fresh&&kAt.some(a=>t>=a-4&&t<=a+5.5);
       if(ownT||nearK)j.mm.push(mmMoment(t,ownT))}
     try{const blobs=await snapEnd(snap);if(blobs.length)((SNAPS[j.si]=SNAPS[j.si]||{})[j.r.n]=blobs)}catch(e){}
     // An attack win without a plant needs kills: if nobody died in the window, the start was probably wrong - look wider (earlier)
