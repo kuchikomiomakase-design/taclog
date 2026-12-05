@@ -794,6 +794,8 @@ async function mmRotSetup(times){
 const PN=64,PC=128;
 const plCv=document.createElement("canvas");plCv.width=plCv.height=PC;const plX=plCv.getContext("2d",{willReadFrequently:true});
 const pmCv=document.createElement("canvas"),pmX=pmCv.getContext("2d",{willReadFrequently:true});
+// Places of the fights are switched off for now (decided 12/6: not accurate enough yet). true = read them again.
+const PLACES_ON=false;
 let PLACEMAPS={};const FWHY=new WeakMap();   // why a fight's place stayed "?" (teaching material only, never saved)
 // connected spots of pixels passing test(i) in an s x h picture -> [{n,x,y,w,h}] (x,y = centre)
 function spots(d,s,h,test){
@@ -936,7 +938,7 @@ async function readKit(segs,me,maps,known,comps){
   for(const j of jobs){
     prog(0.99,"ラウンドの流れとスキルを確認しています… ("+(++done)+"/"+jobs.length+"ラウンド)");
     const S=[];
-    const snap=snapStart(),kAt=j.r._feed?j.r._feed.kills.map(k=>k.at):[],fresh=!(known&&known[j.si]);j.mm=[];
+    const snap=snapStart(),kAt=j.r._feed?j.r._feed.kills.map(k=>k.at):[],fresh=PLACES_ON&&!(known&&known[j.si]);j.mm=[];
     for(let t=j.a;t<=j.end;t+=KSTEP){if(ctl.signal.aborted)throw{code:"cancelled"};await seek(t);let al=aliveNow();if(al[0]===0&&al[1]===0){const pv=S[S.length-1];al=pv?[pv.us,pv.en]:[5,5]}S.push({t,us:al[0],en:al[1],...(hud&&j.b!=null&&t<=j.b?kitNow(KIT_KX):{ok:false,bars:[],held:null})});snapAdd(snap,j.r.n,t-j.base);
       // minimap moments for the places: every 8 s (the location name + the yellow icon, both of the player being shown, alive or spectated) and around each kill
       const ownT=fresh&&Math.round((t-j.a)/KSTEP)%2===1,nearK=fresh&&kAt.some(a=>t>=a-4&&t<=a+5.5);
@@ -1016,7 +1018,7 @@ async function readKit(segs,me,maps,known,comps){
     j.r.fights=F.kills.filter(k=>k.by||k.vic).map(k=>{const f={t:Math.max(0,Math.round(k.at-j.base)),k:k.by||"?",v:k.vic||"?",g:k.team==="us",p:k._p||"?"};f._t=k.at;if(k._why)FWHY.set(f,k._why);return f}).sort((x,y)=>x.t-y.t)}
   // the recording player's own fights: the place is the location name the game shows for them (exact, even with a rotating minimap)
   const own=[];
-  for(const j of jobs){if(!j.me||j.b==null)continue;const mine=agentKey(j.me);(j.r.fights||[]).forEach(f=>{if(f._t==null)return;
+  for(const j of jobs){if(!PLACES_ON||!j.me||j.b==null)continue;const mine=agentKey(j.me);(j.r.fights||[]).forEach(f=>{if(f._t==null)return;
     if(f.g!==false&&agentKey(f.k)===mine&&f._t<=j.b+KSTEP)own.push({f,t:Math.min(f._t,j.b)});
     else if(agentKey(f.v)===mine)own.push({f,t:Math.max(j.a,j.b)})})}
   for(let i=0;i<own.length;i+=30){
@@ -1103,9 +1105,9 @@ async function collectTraining(segs,maps,comps,me){
     // kill feed (+ minimap) at each fight read from the kill feed
     for(const f of (r.fights||[])){const t=r._st+f.t+0.5;if(t>=duration-0.3)continue;await seek(t);
       TRAIN.items.push({kind:"killfeed",t:Math.round(t*10)/10,map:si,round:r.n,label:{k:f.k,v:f.v,g:f.g},blob:await cropBlob(0.68,0.035,0.32,0.22)});
-      TRAIN.items.push({kind:"minimap",t:Math.round(t*10)/10,map:si,round:r.n,label:{place:f.p,why:FWHY.get(f)||null,map:maps&&maps[si]||null},blob:await cropBlob(MM.x,MM.y,MM.w,MM.h)});
+      if(PLACES_ON)TRAIN.items.push({kind:"minimap",t:Math.round(t*10)/10,map:si,round:r.n,label:{place:f.p,why:FWHY.get(f)||null,map:maps&&maps[si]||null},blob:await cropBlob(MM.x,MM.y,MM.w,MM.h)});
       // the moment before, for a place left "?" (to see whether the new X was there to find)
-      if(f.p==="?"&&t-2>0){await seek(t-2);TRAIN.items.push({kind:"minimap_before",t:Math.round((t-2)*10)/10,map:si,round:r.n,label:{why:FWHY.get(f)||null},blob:await cropBlob(MM.x,MM.y,MM.w,MM.h)})}}
+      if(PLACES_ON&&f.p==="?"&&t-2>0){await seek(t-2);TRAIN.items.push({kind:"minimap_before",t:Math.round((t-2)*10)/10,map:si,round:r.n,label:{why:FWHY.get(f)||null},blob:await cropBlob(MM.x,MM.y,MM.w,MM.h)})}}
   }
 }
 async function trainingZip(){

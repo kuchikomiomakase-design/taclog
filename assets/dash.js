@@ -173,6 +173,7 @@
       h("div", { class: "dgrid" }, t("2v2", pick("2v2")), t("1v1", pick("1v1"))));
   }
   function placeTable(ms) {
+    return null;   // places switched off for now (not accurate enough yet)
     if (!window.TLKit) return null;
     const list = TLKit.places(ms.map((m) => ({ map: m.map, rounds: m.rounds }))).filter((x) => x.agent !== "*" && x.k + x.d >= 2).slice(0, 30);
     if (!list.length) return null;
