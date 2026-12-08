@@ -93,8 +93,10 @@ const agentOf=n=>{const k=String(n||"").toLowerCase().replace(/[^a-z]/g,"");retu
 // Names must be real agents; a name seen only once out of three is dropped.
 // Look-alike portraits at small size (Viper/Vyse, Killjoy/Fade, ...): each portrait is cut out on its own and enlarged,
 // the AI gets short descriptions of the look-alikes, 3 moments are voted.
+const COMPS_BY_AI=false;
 const LOOK="Look-alikes, check carefully (the teal/red background is only the team colour, not part of the agent): Vyse = dark hair, a BLACK mask covering nose and mouth; Fade = dark hair with a grey-white streak, bare face, no mask; Viper = GREEN-tinted mask/visor, green-black suit. Chamber = slicked-back hair, GLASSES, moustache, white-gold suit; Clove = short pink/purple hair, butterfly motif; Hush (new duelist, Oct 2026) = LONG light pink/lavender hair, young woman; Cypher = face hidden under a hat and white mask; Miks (controller, 2026) = young man, headphones, music theme. Killjoy = YELLOW jacket, beanie, round glasses; Sage = black hair with blue streak, white-teal outfit. Omen = hooded, faceless, glowing eyes; Harbor = beard, turquoise water bracer. Reyna = purple glowing eyes; Neon = blue hair in two pigtails. Brimstone = grey beard, bald, beret; Deadlock = blonde short hair, white-grey armor.";
 async function readCompsFor(segs){
+  if(!COMPS_BY_AI)return segs.map(()=>({left:[],right:[]}));   // comps by image matching + the person, never guessed
   const W=video.videoWidth,H=video.videoHeight,out=[],sl=SLOTS||defaultSlots();
   const colsX=sl.cols.map(c=>SX0+c/SW*(SX1-SX0)),half=0.0165*(sl.k||1);
   for(const rs of segs){
@@ -414,6 +416,7 @@ async function readFirstKills(segs,samples){
   }
   await settleTies(segs);
   try{await libComps(segs,lastCompsBy||[])}catch(e){if(e&&e.code==="cancelled")throw e}
+  await askComps(segs,lastCompsBy||[]);
   const named=await readFeedNames(segs);
   // rounds without the kill feed (fallback maps): the old one-picture reader
   if(!named||segs.some(rs=>rs.some(r=>!r._feed&&r.fkT!=null))){segs.forEach(rs=>rs.forEach(r=>{if(r._feed)r.fkT=null}));await readFirstKillers(segs)}
@@ -1468,6 +1471,34 @@ function slotWins(i){const b=slotBox(i),k=PVB/PV,cx=b.x+b.w/2,cy=b.y+b.h/2;pbX.d
   for(const oy of [0,4,8])for(const ox of [0,2,4,6,8]){const v=new Uint8Array(PV*PV*3);for(let y=0;y<PV;y++)for(let x=0;x<PV;x++){const s=((y+oy)*PVB+(x+ox))*4,t=(y*PV+x)*3;v[t]=d[s];v[t+1]=d[s+1];v[t+2]=d[s+2]}out.push(nv(v))}
   return out}
 const mirrorV=v=>{const o=new Float32Array(v.length);for(let y=0;y<PV;y++)for(let x=0;x<PV;x++)for(let c=0;c<3;c++)o[(y*PV+x)*3+c]=v[(y*PV+(PV-1-x))*3+c];return o};
+// Faces the image matching could not name: the analysis waits and shows them, the person picks the agent (no guessing).
+// Their choice is saved as new samples later, so the same agent is matched by image next time.
+async function askComps(segs,compsBy){
+  for(let si=0;si<segs.length;si++){
+    const c=compsBy[si]||(compsBy[si]={left:[],right:[]});["left","right"].forEach(k=>{c[k]=(c[k]||[]).slice(0,5);while(c[k].length<5)c[k].push("")});
+    if(c.left.every(Boolean)&&c.right.every(Boolean))continue;
+    const r0=segs[si].find(r=>r._st!=null);if(!r0)continue;
+    $("progText").textContent="照合できなかった顔があります。エージェントを選んでください…";
+    await seek(Math.min(duration-0.3,r0._st+3));
+    const sl=SLOTS||defaultSlots(),W=video.videoWidth,H=video.videoHeight,half=0.0165*W*(sl.k||1);
+    const face=i=>{const cv=document.createElement("canvas");cv.width=cv.height=84;cv.style.cssText="width:100%;max-width:84px;aspect-ratio:1;border-radius:6px;background:#111;display:block;margin:0 auto 4px";
+      const cx=W*(SX0+sl.cols[i]/SW*(SX1-SX0));cv.getContext("2d").drawImage(video,cx-half,H*SY0,half*2,H*(SY1-SY0),0,0,84,84);return cv};
+    await new Promise(done=>{
+      const sels={left:[],right:[]},btn=h("button",{class:"btn",type:"button"},"この構成で分析を続ける"),msg=h("p",{class:"small muted",style:"margin:0"});
+      const check=()=>{const bad=["left","right"].some(k=>{const v=sels[k].map(s=>s.value);return v.some(x=>!x)||new Set(v).size<5});btn.disabled=bad;msg.textContent=bad?"10人全員を選んでください(同じチームに同じエージェントは選べません)。":""};
+      const grid=side=>h("div",{style:"display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px"},[0,1,2,3,4].map(k=>{
+        const s=h("select",{class:"input",style:"min-width:0;width:100%;padding:4px 6px;font-size:13px"+(c[side][k]?"":";outline:2px solid var(--accent)")},h("option",{value:""},"—"),AGENTS.map(a=>h("option",{value:a},a)));
+        s.value=c[side][k]||"";s.onchange=check;sels[side].push(s);return h("div",{},face(side==="left"?k:k+5),s)}));
+      const ov=h("div",{style:"position:fixed;inset:0;z-index:100;background:rgba(0,0,0,.72);display:grid;place-items:center;padding:16px;overflow:auto"},
+        h("div",{class:"card",style:"max-width:720px;width:100%;display:grid;gap:10px"},
+          h("b",{},(segs.length>1?"マップ"+(si+1)+"の":"")+"エージェント構成を選んでください"),
+          h("p",{class:"small muted",style:"margin:0"},"枠が光っている顔は、保存してある見本と照合できませんでした(初めて出てきたエージェントなど)。顔を見て選んでください。選んだ顔は見本として保存され、次からは自動で照合されます。"),
+          h("div",{class:"small"},"自チーム"),grid("left"),h("div",{class:"small"},"相手チーム"),grid("right"),msg,btn));
+      btn.onclick=()=>{["left","right"].forEach(k=>{c[k]=sels[k].map(s=>s.value)});ov.remove();done()};
+      document.body.append(ov);check();
+    });
+  }
+}
 async function libComps(segs,compsBy){
   let lib=[];try{const{data}=await TL.sb.from("agent_portraits").select("agent,side,px").order("id",{ascending:false}).limit(4000);lib=(data||[]).filter(x=>AGENTS.includes(x.agent)).map(x=>({agent:x.agent,side:x.side,v:nv(b64Vec(x.px))}))}catch(e){return}
   if(!lib.length)return;
