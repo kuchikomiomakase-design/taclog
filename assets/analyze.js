@@ -49,7 +49,19 @@ function loadFile(f){return new Promise((resolve,reject)=>{
     $("fileInfo").textContent=f.name+" ・ "+fmt(duration)+" ・ "+video.videoWidth+"×"+video.videoHeight;syncLabels();await drawPreview();$("go").disabled=false;resolve()};
   video.onerror=()=>{$("fileInfo").textContent=BAD_FILE;reject(new Error(BAD_FILE))};
 })}
-$("file").addEventListener("change",()=>{const f=$("file").files[0];if(f)loadFile(f).catch(()=>{})});
+$("file").addEventListener("change",()=>{const f=$("file").files[0];if(f)dzPick(f)});
+// drag & drop a recording onto the drop area (or anywhere on the analysis screen)
+function dzPick(f){const z=$("dropzone");if(z){z.classList.add("has");z.querySelector(".dz-big").textContent=f.name;z.querySelector(".dz-small").textContent="別の録画にするときは、もう一度ドロップかクリック"}loadFile(f).catch(()=>{})}
+(()=>{const z=$("dropzone");if(!z)return;const area=z.closest("section")&&z.closest("section").parentElement||z;let depth=0;
+  const isFile=e=>e.dataTransfer&&[...(e.dataTransfer.types||[])].includes("Files");
+  area.addEventListener("dragenter",e=>{if(!isFile(e))return;e.preventDefault();depth++;z.classList.add("over")});
+  area.addEventListener("dragover",e=>{if(!isFile(e))return;e.preventDefault();e.dataTransfer.dropEffect="copy"});
+  area.addEventListener("dragleave",e=>{if(!isFile(e))return;if(--depth<=0){depth=0;z.classList.remove("over")}});
+  area.addEventListener("drop",e=>{if(!isFile(e))return;e.preventDefault();depth=0;z.classList.remove("over");
+    const f=[...e.dataTransfer.files].find(x=>/^video\//.test(x.type)||/\.(mp4|mkv|mov|webm|avi|m4v)$/i.test(x.name));
+    if(!f){alert("動画ファイル(MP4など)をドロップしてください。");return}dzPick(f)});
+  // a file dropped outside the area must not open in the browser and leave TacLog
+  window.addEventListener("dragover",e=>{if(isFile(e))e.preventDefault()});window.addEventListener("drop",e=>{if(isFile(e))e.preventDefault()})})();
 
 /* ---------- analysis ---------- */
 let ctl=null,lastResult=null,POVMODE=false,lastCompsBy=null;

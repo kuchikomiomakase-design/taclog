@@ -7,7 +7,7 @@
 <meta name="robots" content="noindex">
 <link rel="icon" href="/assets/icon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@500;600;700&family=Dela+Gothic+One&family=Zen+Kaku+Gothic+New:wght@400;500;700;900&display=swap">
-<link rel="stylesheet" href="/assets/style.css?v=202611181539">
+<link rel="stylesheet" href="/assets/style.css?v=1796743776">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
 <script src="/assets/config.js?v=202611181539"></script>
 <script src="/assets/common.js?v=202611181539"></script>
@@ -111,7 +111,11 @@ canvas.frame,canvas.tile{width:100%;height:auto;border-radius:8px;background:#00
     <section class="card">
       <div class="stephead"><span class="stepno">1</span><h2>録画ファイルを選ぶ</h2></div>
       <p class="small muted">スクリムの録画(MP4がおすすめ)を選んでください。ファイルはこのパソコンの中で読み取るだけで、アップロードはしません。</p>
-      <label for="file">動画ファイル<input id="file" type="file" accept="video/*,.mkv"></label>
+      <label for="file" class="dropzone" id="dropzone">
+        <span class="dz-big">ここに録画ファイルをドラッグ＆ドロップ</span>
+        <span class="dz-small">または クリックしてファイルを選ぶ</span>
+        <input id="file" type="file" accept="video/*,.mkv">
+      </label>
       <p class="small muted" id="fileInfo"></p>
     </section>
     <section class="card">
@@ -265,7 +269,7 @@ canvas.frame,canvas.tile{width:100%;height:auto;border-radius:8px;background:#00
 <script src="/assets/folder.js?v=202611181539"></script>
 <script src="/assets/app.js?v=202611181539"></script>
 <script src="/assets/snaps.js?v=202611181539"></script>
-<script src="/assets/analyze.js?v=1796696904"></script>
+<script src="/assets/analyze.js?v=1796743776"></script>
 <script src="/assets/ads.js?v=202611181539"></script>
 <script src="/assets/kit.js?v=202611181539"></script>
 <script src="/assets/export.js?v=1796699924"></script>
