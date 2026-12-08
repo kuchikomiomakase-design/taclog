@@ -611,7 +611,7 @@ async function readFinals(segs){
     }catch(e){if(e&&e.code==="cancelled")throw e}
   }
 }
-async function readMaps(segs){
+async function readMaps(segs,compsBy){
   const keys=(window.TACLOG_MAPS||[]).map(m=>m[0]);const W=video.videoWidth,H=video.videoHeight,maps=[],me=[];
   for(const rs of segs){
     if(!rs.length){maps.push(null);me.push(null);continue}
@@ -620,10 +620,11 @@ async function readMaps(segs){
     try{
       const mapBlob=await gridOf(cells,260,270,3,(x,ox,oy)=>x.drawImage(video,0,0,W*0.22,H*0.42,ox,oy,260,268));
       const hudBlob=await gridOf(cells,560,120,1,(x,ox,oy)=>x.drawImage(video,W*0.28,H*0.86,W*0.44,H*0.14,ox+36,oy,524,118));
-      const r=await SAMPLE.json("Image 1: numbered cells showing the top-left of a VALORANT screen during a round (minimap and location name such as 'A Site'). Image 2: the bottom-centre HUD of the same moments (health and the ability icons of the player being shown). All cells are from the SAME map. 1) Which map? Judge mainly from the location names in the text (e.g. 'A Lamps', 'B Hall', 'Hookah' = bind; 'A Rafters', 'Mid Catwalk' = ascent), since the minimap may be rotated, zoomed or centred on the player. Choose one of: "+keys.join(", ")+" (or \"-\"). 2) For EACH cell of image 2: which agent's abilities are shown (English agent name or \"-\"), and is it a spectator/coach view (a 'SPECTATING'/観戦中 label, an observer layout, or no ability HUD)? A recording by a coach who keeps watching teammates shows different agents in different cells. Reply only JSON: {\"map\":\"ascent\",\"me\":[\"Jett\",\"Jett\",\"Jett\"],\"spec\":[false,false,false]}",{images:[mapBlob,hudBlob],signal:ctl.signal,modelTier:"default",task:"map"});
+      const own=((compsBy&&compsBy[maps.length])||{}).left||[];
+      const r=await SAMPLE.json("Image 1: numbered cells showing the top-left of a VALORANT screen during a round (minimap and location name such as 'A Site'). Image 2: the bottom-centre HUD of the same moments (health and the ability icons of the player being shown). All cells are from the SAME map. 1) Which map? Judge mainly from the location names in the text (e.g. 'A Lamps', 'B Hall', 'Hookah' = bind; 'A Rafters', 'Mid Catwalk' = ascent), since the minimap may be rotated, zoomed or centred on the player. Choose one of: "+keys.join(", ")+" (or \"-\"). 2) For EACH cell of image 2: which agent's abilities are shown (English agent name or \"-\"), and is it a spectator/coach view (a 'SPECTATING'/観戦中 label, an observer layout, or no ability HUD)? A recording by a coach who keeps watching teammates shows different agents in different cells."+(own.length>=4?" The player's team plays exactly these agents: "+own.join(", ")+" - the agent shown must be one of them (compare the ability icons carefully).":"")+" Reply only JSON: {\"map\":\"ascent\",\"me\":[\"Jett\",\"Jett\",\"Jett\"],\"spec\":[false,false,false]}",{images:[mapBlob,hudBlob],signal:ctl.signal,modelTier:"default",task:"map"});
       const m=String(r&&r.map||"").toLowerCase().trim();maps.push(keys.includes(m)?m:null);
       // the player's own agent only if every look shows the same agent in their own view; a coach / spectator recording has none
-      const ag=(Array.isArray(r&&r.me)?r.me:[r&&r.me]).map(a=>String(a||"").trim().slice(0,20)).filter(a=>a&&a!=="-"&&!/unknown/i.test(a));
+      const ag=(Array.isArray(r&&r.me)?r.me:[r&&r.me]).map(a=>String(a||"").trim().slice(0,20)).filter(a=>a&&a!=="-"&&!/unknown/i.test(a)&&(own.length<4||own.some(o=>agentKey(o)===agentKey(a))));
       // spectating while nobody has died yet (5v5) = a coach / spectator recording (a player only spectates after dying)
       const full=[];for(const c of cells){await seek(c.t);const a=aliveNow();full.push(a[0]===5&&a[1]===5)}
       const specs=Array.isArray(r&&r.spec)?r.spec:[];
@@ -1322,7 +1323,7 @@ async function fastPov(loc){
   prog(0.9,"この録画の人の分を読み取っています…");
   const all=segs.flat().filter(r=>r._st!=null);
   await calibrate(all.slice(0,14).map(r=>r._st+3),all.slice(0,14).map(r=>Math.max(r._st+3,(r._next||r._st+100)-3)));
-  const mm=await readMaps(segs);const me=mm.me;maps.forEach((x,i)=>{if(!x)maps[i]=mm.maps[i]});
+  const mm=await readMaps(segs,lastCompsBy);const me=mm.me;maps.forEach((x,i)=>{if(!x)maps[i]=mm.maps[i]});
   markMine(segs,me);
   await readMyDeaths(segs,me);
   await readKit(segs,me,maps,known,comps);
@@ -1377,7 +1378,7 @@ async function runAnalysis(){
     const pc=[];segs.forEach((rs,si)=>rs.forEach((r,ri)=>{if(r.plantAt!=null)pc.push({si,ri,t:Math.min(duration-0.2,r.plantAt+4)})}));
     const sites=await readSites(pc);pc.forEach((c,k)=>{segs[c.si][c.ri].site=sites[k]||null});
     prog(0.99,"マップと、配信者のエージェントを確認しています…");
-    const mm=await readMaps(segs),maps=mm.maps,me=mm.me;markMine(segs,me);
+    const mm=await readMaps(segs,compsBy),maps=mm.maps,me=mm.me;markMine(segs,me);
     await readMyDeaths(segs,me);
     let known=[];try{known=await knownMatches(segs,maps)}catch(e){known=[]}
     await readKit(segs,me,maps,known,comps);
