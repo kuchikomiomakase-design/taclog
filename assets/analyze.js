@@ -9,14 +9,14 @@ const sideJa=s=>s==="attack"?"アタック":s==="defense"?"ディフェンス":"
 const LIM={images:{maxCount:6}};
 const toB64=b=>new Promise((res,rej)=>{const r=new FileReader();r.onload=()=>res(String(r.result).split(",")[1]);r.onerror=rej;r.readAsDataURL(b)});
 function parseJSON(t){t=String(t||"").trim();try{return JSON.parse(t)}catch(e){}const f=t.match(/```(?:json)?\s*([\s\S]*?)```/);if(f){try{return JSON.parse(f[1])}catch(e){}}const i=Math.min(...["{","["].map(c=>{const k=t.indexOf(c);return k<0?1e9:k})),j=Math.max(t.lastIndexOf("}"),t.lastIndexOf("]"));if(i<j){try{return JSON.parse(t.slice(i,j+1))}catch(e){}}throw{code:"invalid_json"}}
-let AI_ERR=null;   // the last failed AI read (shown when nothing could be read)
+let AI_ERR=null,AI_FAILS=[],LAST_SAMPLES=[];   // the last failed AI read (shown when nothing could be read)
 const SAMPLE={json:async(prompt,o)=>{if(o.signal&&o.signal.aborted)throw{code:"cancelled"};const images=await Promise.all((o.images||[]).map(toB64));
   // a busy / failed AI call is tried again (3 s, 10 s, 25 s): one failed call used to leave the map, the player or kill names unknown
   let last=null;
   for(const wait of [0,3000,10000,25000]){
     if(wait){if(o.signal&&o.signal.aborted)throw{code:"cancelled"};await new Promise(r=>setTimeout(r,wait))}
     try{const r=await TL.api("/api/vision",{prompt,images,teamId:APP.team.id,task:(POVMODE?"pov":"")+(o.task||""),fast:o.modelTier==="fast"});return parseJSON(r.text)}
-    catch(e){if(o.signal&&o.signal.aborted)throw{code:"cancelled"};last={code:e.code||"upstream_error",message:e.message};AI_ERR={status:e.status,message:e.message,at:Date.now()};
+    catch(e){if(o.signal&&o.signal.aborted)throw{code:"cancelled"};last={code:e.code||"upstream_error",message:e.message};AI_ERR={status:e.status,message:e.message,at:Date.now()};if(AI_FAILS.length<200)AI_FAILS.push({task:o.task||"",status:e.status||null,msg:String(e.message||"").slice(0,120),wait});
       if(e.code==="monthly_map_limit"||e.status===401||e.status===403||e.status===400)break}}
   throw last}};
 /* ---------- video + crop ---------- */
@@ -43,13 +43,16 @@ function estimate(){if(!duration){$("estimate").textContent="";return}const p=pl
 const BAD_FILE="この動画は読み込めませんでした。MP4形式で試してください(OBSの「録画の再多重化」でMP4にできます)。";
 let curUrl=null,curFile=null;
 function loadFile(f){return new Promise((resolve,reject)=>{
-  fileName=f.name;curFile=f;$("fileInfo").textContent="読み込み中…";$("go").disabled=true;duration=0;
+  fileName=f.name;curFile=f;$("fileInfo").textContent="読み込み中…";$("go").disabled=true;duration=0;dzState("load","動画を開いています…(大きい録画は数十秒かかることがあります)");
   if(curUrl)URL.revokeObjectURL(curUrl);curUrl=URL.createObjectURL(f);video.src=curUrl;
   video.onloadedmetadata=async()=>{duration=video.duration;if(!isFinite(duration)||!video.videoWidth){$("fileInfo").textContent=BAD_FILE;reject(new Error(BAD_FILE));return}
-    $("fileInfo").textContent=f.name+" ・ "+fmt(duration)+" ・ "+video.videoWidth+"×"+video.videoHeight;syncLabels();await drawPreview();$("go").disabled=false;resolve()};
-  video.onerror=()=>{$("fileInfo").textContent=BAD_FILE;reject(new Error(BAD_FILE))};
+    $("fileInfo").textContent=f.name+" ・ "+fmt(duration)+" ・ "+video.videoWidth+"×"+video.videoHeight;syncLabels();dzState("load","最初の画面を準備しています…");await drawPreview();dzState("done","✓ 読み込み完了 ・ "+fmt(duration)+" ・ "+video.videoWidth+"×"+video.videoHeight);$("go").disabled=false;resolve()};
+  video.onerror=()=>{$("fileInfo").textContent=BAD_FILE;dzState("bad",BAD_FILE);reject(new Error(BAD_FILE))};
 })}
 $("file").addEventListener("change",()=>{const f=$("file").files[0];if(f)dzPick(f)});
+// the state line + moving bar inside the drop area while the recording opens (so it never looks frozen)
+function dzState(kind,text){const z=$("dropzone");if(!z)return;let b=z.querySelector(".dz-prog");if(!b){b=h("div",{class:"dz-prog"},h("div",{class:"dz-bar"},h("i")),h("span",{class:"dz-txt"}));z.append(b)}
+  b.dataset.k=kind;b.querySelector(".dz-txt").textContent=text}
 // drag & drop a recording onto the drop area (or anywhere on the analysis screen)
 function dzPick(f){const z=$("dropzone");if(z){z.classList.add("has");z.querySelector(".dz-big").textContent=f.name;z.querySelector(".dz-small").textContent="別の録画にするときは、もう一度ドロップかクリック"}loadFile(f).catch(()=>{})}
 (()=>{const z=$("dropzone");if(!z)return;const area=z.closest("section")&&z.closest("section").parentElement||z;let depth=0;
@@ -94,7 +97,7 @@ const agentOf=n=>{const k=String(n||"").toLowerCase().replace(/[^a-z]/g,"");retu
 // Look-alike portraits at small size (Viper/Vyse, Killjoy/Fade, ...): each portrait is cut out on its own and enlarged,
 // the AI gets short descriptions of the look-alikes, 3 moments are voted.
 const COMPS_BY_AI=false;
-const LOOK="Look-alikes, check carefully (the teal/red background is only the team colour, not part of the agent): Vyse = dark hair, a BLACK mask covering nose and mouth; Fade = dark hair with a grey-white streak, bare face, no mask; Viper = GREEN-tinted mask/visor, green-black suit. Chamber = slicked-back hair, GLASSES, moustache, white-gold suit; Clove = short pink/purple hair, butterfly motif; Hush (new duelist, Oct 2026) = LONG light pink/lavender hair, young woman; Cypher = face hidden under a hat and white mask; Miks (controller, 2026) = young man, headphones, music theme. Killjoy = YELLOW jacket, beanie, round glasses; Sage = black hair with blue streak, white-teal outfit. Omen = hooded, faceless, glowing eyes; Harbor = beard, turquoise water bracer. Reyna = purple glowing eyes; Neon = blue hair in two pigtails. Brimstone = grey beard, bald, beret; Deadlock = blonde short hair, white-grey armor.";
+const LOOK="Look-alikes, check carefully (the teal/red background is only the team colour, not part of the agent): Viper = dark hair, a BLACK mask covering nose and mouth; Vyse = WHITE/silver hair, pale, purple-violet metallic; Fade = dark hair with a grey-white streak, bare face, no mask. Chamber = slicked-back hair, GLASSES, moustache, white-gold suit; Clove = short pink/purple hair, butterfly motif; Hush (new duelist, Oct 2026) = LONG light pink/lavender hair, young woman; Cypher = face hidden under a hat and white mask; Miks (controller, 2026) = young man, headphones, music theme. Killjoy = YELLOW jacket, beanie, round glasses; Sage = black hair with blue streak, white-teal outfit. Omen = hooded, faceless, glowing eyes; Harbor = beard, turquoise water bracer. Reyna = purple glowing eyes; Neon = blue hair in two pigtails. Brimstone = grey beard, bald, beret; Deadlock = blonde short hair, white-grey armor.";
 async function readCompsFor(segs){
   if(!COMPS_BY_AI)return segs.map(()=>({left:[],right:[]}));   // comps by image matching + the person, never guessed
   const W=video.videoWidth,H=video.videoHeight,out=[],sl=SLOTS||defaultSlots();
@@ -1115,6 +1118,7 @@ async function cropBlob(sx,sy,sw,sh,maxW){const W=video.videoWidth,H=video.video
 async function collectTraining(segs,maps,comps,me){
   if(!contribOn())return;
   TRAIN={items:[],meta:{file:fileName,w:video.videoWidth,h:video.videoHeight,maps,comps,me,made:new Date().toISOString(),
+    aiFails:AI_FAILS,samples:LAST_SAMPLES.map(x=>({t:Math.round(x.t*10)/10,L:x.L??null,R:x.R??null,x:x.x??null,ai:x.ai||false})).slice(0,3000),
     names:TRAIN_NAMES,feed:segs.map(rs=>rs.map(r=>({n:r.n,score:r.score||null,win:r.win,side:r.side||null,planted:r.planted||null,site:r.site||null,st:r._st!=null?Math.round(r._st):null,how:r._stHow||(r._noStart?"conflict":r._st==null?"none":"timer"),fk:r.fk,fkBy:r.fkBy||null,fkVictim:r.fkVictim||null,kills:r._feed?r._feed.kills.map(k=>({t:k.t,team:k.team,read:k.read||null,by:k.by||null,vic:k.vic||null})):null})))}};
   const all=[];segs.forEach((rs,si)=>rs.forEach(r=>{if(r._st!=null&&Array.isArray(r.alv))all.push({si,r})}));
   let done=0;
@@ -1360,7 +1364,7 @@ async function runAnalysis(){
   if(!duration)return false;
   ctl=new AbortController();$("go").disabled=true;$("stop").hidden=false;$("result").hidden=true;
   const p=plan(),times=[];for(let i=0;i<p.n;i++)times.push(3+i*p.iv);
-  const samples=[];lastErr=null;AI_ERR=null;SNAPS={};COACH={};POVMODE=false;lastCompsBy=null;TRAIN_NAMES=[];let limitHit=null;
+  const samples=[];LAST_SAMPLES=samples;AI_FAILS=[];lastErr=null;AI_ERR=null;SNAPS={};COACH={};POVMODE=false;lastCompsBy=null;TRAIN_NAMES=[];let limitHit=null;
   try{
     // monthly map limit (Japan time) + bought extra maps. Check before spending anything.
     const LIMIT_MSG=l=>"今月の分析は上限("+l+"マップ分)に達しました。設定画面の「追加マップ」(10マップ500円)を買うと続けて分析できます。来月の1日になると、また分析できます。";
@@ -1465,6 +1469,7 @@ const dotv=(a,b)=>{let s=0;for(let i=0;i<a.length;i++)s+=a[i]*b[i];return s};
 // The face book: every confirmed face (24x24) is kept per agent and team side. A face is compared with each agent's average face,
 // also with the other team's faces turned left-right (the game mirrors the enemy portraits), sliding a little because the slot
 // position is only estimated. Tested: same agent 0.68-0.78, different agents at most 0.39.
+let FACE_TM=null;   // average faces of the face book (also used to refuse saving a face that clearly is someone else)
 const PVB=32;const pbCv=document.createElement("canvas");pbCv.width=pbCv.height=PVB;const pbX=pbCv.getContext("2d",{willReadFrequently:true});
 function slotWins(i){const b=slotBox(i),k=PVB/PV,cx=b.x+b.w/2,cy=b.y+b.h/2;pbX.drawImage(video,cx-b.w*k/2,cy-b.h*k/2,b.w*k,b.h*k,0,0,PVB,PVB);
   const d=pbX.getImageData(0,0,PVB,PVB).data,out=[];
@@ -1504,7 +1509,7 @@ async function libComps(segs,compsBy){
   if(!lib.length)return;
   // one average face per agent and side
   const T={};lib.forEach(L=>{const k=L.agent+"|"+L.side,t=T[k]||(T[k]={agent:L.agent,side:L.side,sum:new Float32Array(L.v.length),n:0});for(let i=0;i<L.v.length;i++)t.sum[i]+=L.v[i];t.n++});
-  const tm=Object.values(T).map(t=>({agent:t.agent,side:t.side,v:nv(t.sum),m:null}));tm.forEach(t=>{t.m=mirrorV(t.v)});
+  const tm=Object.values(T).map(t=>({agent:t.agent,side:t.side,v:nv(t.sum),m:null}));tm.forEach(t=>{t.m=mirrorV(t.v)});FACE_TM=tm;
   for(let si=0;si<segs.length;si++){
     const rs=segs[si].filter(r=>r._st!=null).slice(0,6);if(!rs.length)continue;
     const ws=[];for(const r of rs){if(ctl.signal.aborted)throw{code:"cancelled"};await seek(Math.min(duration-0.3,r._st+3));ws.push([...Array(10).keys()].map(i=>slotWins(i)))}
@@ -1529,7 +1534,10 @@ async function libComps(segs,compsBy){
 }
 async function savePortraits(R){
   const rows=[];(R.pvecs||[]).forEach((vs,si)=>{const c=(R.compsBy&&R.compsBy[si])||R.comps;if(!vs||!c)return;
-    vs.forEach((v,i)=>{const side=i<5?"left":"right",a=(c[side]||[])[i%5];if(v&&a&&AGENTS.includes(a))rows.push({agent:a,side,px:v})})});
+    vs.forEach((v,i)=>{const side=i<5?"left":"right",a=(c[side]||[])[i%5];if(!v||!a||!AGENTS.includes(a))return;
+      if(FACE_TM){const x=nv(b64Vec(v)),best={};FACE_TM.forEach(t=>{const sc=dotv(x,t.side===side?t.v:t.m)-(t.side===side?0:0.03);if(!(t.agent in best)||sc>best[t.agent])best[t.agent]=sc});
+        const o=Object.entries(best).sort((p,q)=>q[1]-p[1]);if(o.length&&o[0][0]!==a&&o[0][1]>=0.65&&o[0][1]-(best[a]??-1)>=0.2){console.warn("face not saved: looks like",o[0][0],"not",a);return}}
+      rows.push({agent:a,side,px:v})})});
   if(rows.length)try{const{error}=await TL.sb.from("agent_portraits").insert(rows);if(error)console.warn("agent_portraits",error)}catch(e){}
 }
 function compsCheck(R,box){

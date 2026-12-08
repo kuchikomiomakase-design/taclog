@@ -184,3 +184,11 @@ footer.site a{color:var(--ink2)}
 .dropzone .dz-small{font-size:13px;color:var(--muted)}
 .dropzone input[type=file]{position:absolute;width:1px;height:1px;opacity:0;pointer-events:none}
 .dropzone.has .dz-big{color:var(--accent-text)}
+.dropzone .dz-prog{width:min(420px,100%);display:grid;gap:6px;margin-top:6px}
+.dropzone .dz-bar{height:6px;border-radius:3px;background:var(--line);overflow:hidden;position:relative}
+.dropzone .dz-bar i{position:absolute;top:0;bottom:0;width:35%;background:var(--accent);border-radius:3px;animation:dzrun 1.1s ease-in-out infinite}
+.dropzone .dz-prog[data-k=done] .dz-bar i{animation:none;left:0;width:100%}
+.dropzone .dz-prog[data-k=bad] .dz-bar i{animation:none;left:0;width:100%;background:#FF4655}
+.dropzone .dz-txt{font-size:13px;color:var(--ink2)}
+@keyframes dzrun{0%{left:-35%}100%{left:100%}}
+@media (prefers-reduced-motion:reduce){.dropzone .dz-bar i{animation:none;left:0;width:100%;opacity:.6}}
