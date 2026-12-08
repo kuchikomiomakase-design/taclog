@@ -1459,20 +1459,34 @@ const vecB64=v=>btoa(String.fromCharCode.apply(null,v));
 const b64Vec=s=>{const b=atob(s),v=new Uint8Array(b.length);for(let i=0;i<b.length;i++)v[i]=b.charCodeAt(i);return v};
 function nv(v){const n=v.length;let m=0;for(let i=0;i<n;i++)m+=v[i];m/=n;const o=new Float32Array(n);let q=0;for(let i=0;i<n;i++){o[i]=v[i]-m;q+=o[i]*o[i]}q=Math.sqrt(q)||1;for(let i=0;i<n;i++)o[i]/=q;return o}
 const dotv=(a,b)=>{let s=0;for(let i=0;i<a.length;i++)s+=a[i]*b[i];return s};
+// The face book: every confirmed face (24x24) is kept per agent and team side. A face is compared with each agent's average face,
+// also with the other team's faces turned left-right (the game mirrors the enemy portraits), sliding a little because the slot
+// position is only estimated. Tested: same agent 0.68-0.78, different agents at most 0.39.
+const PVB=32;const pbCv=document.createElement("canvas");pbCv.width=pbCv.height=PVB;const pbX=pbCv.getContext("2d",{willReadFrequently:true});
+function slotWins(i){const b=slotBox(i),k=PVB/PV,cx=b.x+b.w/2,cy=b.y+b.h/2;pbX.drawImage(video,cx-b.w*k/2,cy-b.h*k/2,b.w*k,b.h*k,0,0,PVB,PVB);
+  const d=pbX.getImageData(0,0,PVB,PVB).data,out=[];
+  for(const oy of [0,4,8])for(const ox of [0,2,4,6,8]){const v=new Uint8Array(PV*PV*3);for(let y=0;y<PV;y++)for(let x=0;x<PV;x++){const s=((y+oy)*PVB+(x+ox))*4,t=(y*PV+x)*3;v[t]=d[s];v[t+1]=d[s+1];v[t+2]=d[s+2]}out.push(nv(v))}
+  return out}
+const mirrorV=v=>{const o=new Float32Array(v.length);for(let y=0;y<PV;y++)for(let x=0;x<PV;x++)for(let c=0;c<3;c++)o[(y*PV+x)*3+c]=v[(y*PV+(PV-1-x))*3+c];return o};
 async function libComps(segs,compsBy){
   let lib=[];try{const{data}=await TL.sb.from("agent_portraits").select("agent,side,px").order("id",{ascending:false}).limit(4000);lib=(data||[]).filter(x=>AGENTS.includes(x.agent)).map(x=>({agent:x.agent,side:x.side,v:nv(b64Vec(x.px))}))}catch(e){return}
   if(!lib.length)return;
+  // one average face per agent and side
+  const T={};lib.forEach(L=>{const k=L.agent+"|"+L.side,t=T[k]||(T[k]={agent:L.agent,side:L.side,sum:new Float32Array(L.v.length),n:0});for(let i=0;i<L.v.length;i++)t.sum[i]+=L.v[i];t.n++});
+  const tm=Object.values(T).map(t=>({agent:t.agent,side:t.side,v:nv(t.sum),m:null}));tm.forEach(t=>{t.m=mirrorV(t.v)});
   for(let si=0;si<segs.length;si++){
     const rs=segs[si].filter(r=>r._st!=null).slice(0,6);if(!rs.length)continue;
-    const vs=[];for(const r of rs){if(ctl.signal.aborted)throw{code:"cancelled"};await seek(Math.min(duration-0.3,r._st+3));vs.push([...Array(10).keys()].map(i=>nv(slotVec(i))))}
+    const ws=[];for(const r of rs){if(ctl.signal.aborted)throw{code:"cancelled"};await seek(Math.min(duration-0.3,r._st+3));ws.push([...Array(10).keys()].map(i=>slotWins(i)))}
     const cs=compsBy[si]||(compsBy[si]={left:[],right:[]});
     for(const side of ["left","right"]){
       const cand=[];
-      // each round's face votes for its closest checked sample (only when clearly closer than any other agent); the majority wins
       for(let k=0;k<5;k++){const i=side==="left"?k:k+5,votes={},top={};let n=0;
-        for(const v of vs){const best={};for(const L of lib){if(L.side!==side)continue;const sc=dotv(v[i],L.v);if(!(L.agent in best)||sc>best[L.agent])best[L.agent]=sc}
+        for(const w of ws){const best={};
+          for(const t of tm){const ref=t.side===side?t.v:t.m;let sc=-1;for(const x of w[i]){const d=dotv(x,ref);if(d>sc)sc=d}
+            if(t.side!==side)sc-=0.03;   // a mirrored face from the other team counts a little less than one of this side
+            if(!(t.agent in best)||sc>best[t.agent])best[t.agent]=sc}
           const o=Object.entries(best).sort((a,b)=>b[1]-a[1]);if(!o.length)continue;
-          if(o[1]&&o[0][1]>=0.6&&o[0][1]-o[1][1]>=0.05){votes[o[0][0]]=(votes[o[0][0]]||0)+1;n++;top[o[0][0]]=Math.max(top[o[0][0]]||0,o[0][1])}}
+          if(o[0][1]>=0.6&&(!o[1]||o[0][1]-o[1][1]>=0.1)){votes[o[0][0]]=(votes[o[0][0]]||0)+1;n++;top[o[0][0]]=Math.max(top[o[0][0]]||0,o[0][1])}}
         const w=Object.entries(votes).sort((a,b)=>b[1]-a[1])[0];
         if(w&&w[1]>=2&&w[1]*2>n)cand.push({k,agent:w[0],s:w[1]+top[w[0]]})}
       // one agent per team: the clearest match keeps it
