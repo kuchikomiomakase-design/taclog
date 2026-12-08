@@ -191,7 +191,8 @@
     const iso = (d) => new Date(d.getTime() - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 10);
     const quick = (label, days) => h("button", { class: "btn small" + ((days == null ? !F.from && !F.to : F.from === iso(new Date(Date.now() - days * 864e5)) && !F.to) ? " on" : ""), type: "button", onclick: () => { F.from = days == null ? "" : iso(new Date(Date.now() - days * 864e5)); F.to = ""; render(); } }, label);
     return h("div", { class: "dfilters" }, sel, quick("全期間", null), quick("7日", 7), quick("30日", 30), h("span", { class: "row", style: "gap:6px;align-items:center" }, from, h("span", { class: "muted" }, "〜"), to),
-      h("button", { class: "btn small", type: "button", style: "margin-left:auto", onclick: () => window.print() }, "PDFで保存・印刷"));
+      h("button", { class: "btn small", type: "button", style: "margin-left:auto", onclick: async (e) => { const b = e.currentTarget, t = b.textContent; b.disabled = true; b.textContent = "書き出しています…"; try { await TLExport.download(filtered(), (APP.team && APP.team.name || "team").replace(/[\\/:*?"<>|\s]+/g, "_")); } catch (err) { alert("書き出せませんでした: " + (err.message || err)); } b.disabled = false; b.textContent = t; } }, "エクセルに書き出す"),
+      h("button", { class: "btn small", type: "button", onclick: () => window.print() }, "PDFで保存・印刷"));
   }
 
   function render() {
