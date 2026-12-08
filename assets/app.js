@@ -145,7 +145,7 @@ window.APP = { team: null, teams: [], me: null, matches: [], reloadMatches: () =
   function openRoundEditor(matchId, focusRound, field) {
     const m = APP.matches.find((x) => x.id === matchId); if (!m) { status("その試合が見つかりません(別のチームかタイトルの試合かもしれません)。"); return; }
     const rs = JSON.parse(JSON.stringify(m.rounds || []));
-    const AG = ["Astra","Breach","Brimstone","Chamber","Clove","Cypher","Deadlock","Fade","Gekko","Harbor","Iso","Jett","KAY/O","Killjoy","Neon","Omen","Phoenix","Raze","Reyna","Sage","Skye","Sova","Tejo","Veto","Viper","Vyse","Waylay","Yoru"];
+    const AG = ["Astra","Breach","Brimstone","Chamber","Clove","Cypher","Deadlock","Fade","Gekko","Harbor","Hush","Iso","Jett","KAY/O","Killjoy","Miks","Neon","Omen","Phoenix","Raze","Reyna","Sage","Skye","Sova","Tejo","Veto","Viper","Vyse","Waylay","Yoru"];
     // team compositions can be fixed here too (a wrong composition makes the first-kill names wrong)
     const compSel = (side) => Array.from({ length: 5 }, (_, i) => { const v = ((m.comps && m.comps[side]) || [])[i] || ""; const sl = h("select", {}, [h("option", { value: "" }, "?"), ...AG.map((a) => h("option", { value: a }, a))]); sl.value = AG.includes(v) ? v : ""; return sl; });
     const compL = compSel("left"), compR = compSel("right");

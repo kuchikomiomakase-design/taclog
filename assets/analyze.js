@@ -87,13 +87,13 @@ async function readTiles(blobs,from,to){
   const r=await SAMPLE.json(prompt,{images:blobs,signal:ctl.signal,modelTier:"fast",task:"tiles"});
   const arr=r&&Array.isArray(r.tiles)?r.tiles:[];return arr;
 }
-const AGENTS=["Astra","Breach","Brimstone","Chamber","Clove","Cypher","Deadlock","Fade","Gekko","Harbor","Iso","Jett","KAY/O","Killjoy","Neon","Omen","Phoenix","Raze","Reyna","Sage","Skye","Sova","Tejo","Veto","Viper","Vyse","Waylay","Yoru"];
+const AGENTS=["Astra","Breach","Brimstone","Chamber","Clove","Cypher","Deadlock","Fade","Gekko","Harbor","Hush","Iso","Jett","KAY/O","Killjoy","Miks","Neon","Omen","Phoenix","Raze","Reyna","Sage","Skye","Sova","Tejo","Veto","Viper","Vyse","Waylay","Yoru"];
 const agentOf=n=>{const k=String(n||"").toLowerCase().replace(/[^a-z]/g,"");return AGENTS.find(a=>a.toLowerCase().replace(/[^a-z]/g,"")===k)||null};
 // Team compositions per map: the portrait bar from 3 moments inside rounds (everyone alive), enlarged, each read separately, then a vote.
 // Names must be real agents; a name seen only once out of three is dropped.
 // Look-alike portraits at small size (Viper/Vyse, Killjoy/Fade, ...): each portrait is cut out on its own and enlarged,
 // the AI gets short descriptions of the look-alikes, 3 moments are voted.
-const LOOK="Look-alikes, check carefully: Viper = black hair in a bun, GREEN toxic mask/visor, green-black suit; Vyse = WHITE/silver hair, pale skin, PURPLE-violet tones, metallic. Killjoy = YELLOW jacket, beanie, round glasses, headphones; Fade = WHITE-grey hair in a bun, dark blue/black clothes, tattoos. Sage = black hair with blue streak, white-teal outfit; Clove = pink/purple hair, butterfly motif. Omen = hooded, faceless, glowing eyes; Harbor = beard, turquoise water bracer. Reyna = purple glowing eyes; Neon = blue hair in two pigtails. Brimstone = grey beard, bald, beret; Deadlock = blonde short hair, white-grey armor.";
+const LOOK="Look-alikes, check carefully (the teal/red background is only the team colour, not part of the agent): Vyse = dark hair, a BLACK mask covering nose and mouth; Fade = dark hair with a grey-white streak, bare face, no mask; Viper = GREEN-tinted mask/visor, green-black suit. Chamber = slicked-back hair, GLASSES, moustache, white-gold suit; Clove = short pink/purple hair, butterfly motif; Hush (new duelist, Oct 2026) = LONG light pink/lavender hair, young woman; Cypher = face hidden under a hat and white mask; Miks (controller, 2026) = young man, headphones, music theme. Killjoy = YELLOW jacket, beanie, round glasses; Sage = black hair with blue streak, white-teal outfit. Omen = hooded, faceless, glowing eyes; Harbor = beard, turquoise water bracer. Reyna = purple glowing eyes; Neon = blue hair in two pigtails. Brimstone = grey beard, bald, beret; Deadlock = blonde short hair, white-grey armor.";
 async function readCompsFor(segs){
   const W=video.videoWidth,H=video.videoHeight,out=[],sl=SLOTS||defaultSlots();
   const colsX=sl.cols.map(c=>SX0+c/SW*(SX1-SX0)),half=0.0165*(sl.k||1);
@@ -645,6 +645,15 @@ async function readMaps(segs,compsBy){
       me.push(!spec&&same?ag[0]:null);if(spec||(ag.length>=2&&!same))COACH[maps.length-1]=true;
     }catch(e){if(e&&e.code==="cancelled")throw e;maps.push(null);me.push(null)}
   }
+  // the map from the location names the game writes top-left (A Drop, A Rubble... exist only on Lotus): every map's callouts are
+  // known, so this works the first time a map is seen too, and it wins over the AI's look at the minimap
+  if(window.TLKit)for(let si=0;si<segs.length;si++){const rs=segs[si].filter(r=>r._st!=null);if(!rs.length)continue;
+    const cells=[];rs.filter((_,k)=>k%Math.max(1,Math.floor(rs.length/8))===0).slice(0,8).forEach(r=>[6,18].forEach(d=>cells.push({t:Math.min(duration-0.2,r._st+d)})));
+    try{const blob=await gridOf(cells,330,52,3,(x,ox,oy)=>x.drawImage(video,W*0.03,H*0.004,W*0.16,H*0.036,ox+34,oy+2,296,48));
+      const r=await SAMPLE.json("Each numbered cell is the top-left corner of a VALORANT screen, where the game shows the name of the player's current location (e.g. 'A Main', 'Mid Courtyard', 'Defender Side Spawn'). Ignore any 'Client FPS' text. Copy the location name exactly as written for each cell (English or Japanese as shown), or \"-\" if there is none. Reply only JSON: {\"p\":[\"A Main\",\"-\"]}",{images:[blob],signal:ctl.signal,modelTier:"fast",task:"map"});
+      const names=(Array.isArray(r&&r.p)?r.p:[]).map(v=>String(v||"").trim()).filter(v=>v&&v!=="-");
+      const g=TLKit.guessMap(names);if(g&&g.hits>=2&&g.hits>g.second){if(maps[si]!==g.map)console.info("map by location names:",g.map,"(AI said",maps[si],")");maps[si]=g.map}
+    }catch(e){if(e&&e.code==="cancelled")throw e}}
   return{maps,me};
 }
 const agentKey=s=>String(s||"").toLowerCase().replace(/[^a-z]/g,"");
